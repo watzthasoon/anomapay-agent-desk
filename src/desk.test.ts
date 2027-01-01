@@ -95,8 +95,8 @@ describe("policy edge cases", () => {
     const now = Date.now();
     for (let k = 0; k < 3; k++) e.evaluate(intent(), now);
     expect(e.evaluate(intent(), now).reasons).toContain("velocity_limit_exceeded");
-    // Two hours later the window has passed.
-    expect(e.evaluate(intent(), now + 2 * 3600_000).decision).toBe("approved");
+    // Two hours later the window has passed (fresh intent, within TTL).
+    expect(e.evaluate(intent({ createdAt: now + 2 * 3600_000 }), now + 2 * 3600_000).decision).toBe("approved");
   });
   it("blocked intent does not burn its nonce (agent can fix and retry)", () => {
     const e = new PolicyEngine(cfg, valid);

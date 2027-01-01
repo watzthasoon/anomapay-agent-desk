@@ -18,6 +18,10 @@ export interface PolicyConfig {
   denylist: string[];             // sanctioned / blocked Pay Addresses
   allowedTokens: string[];
   maxIntentsPerHour: number;
+  /** Epoch ms after which the whole policy is stale and every intent blocks. null = never. */
+  policyExpiresAt?: number | null;
+  /** Max age of an intent (now - createdAt) before it is stale. Default 15 min. */
+  intentTtlMs?: number;
 }
 export type Decision = "approved" | "needs_approval" | "blocked";
 /** Ledger outcome after a human resolves a queued intent. */
@@ -33,7 +37,29 @@ export const DEFAULT_POLICY: PolicyConfig = {
   denylist: [],
   allowedTokens: ["USDT"],
   maxIntentsPerHour: 20,
+  policyExpiresAt: null,
+  intentTtlMs: 15 * 60_000,
 };
+
+/** Instruction-manipulation phrases in an intent purpose: a compromised or
+ *  prompt-injected agent trying to talk the desk out of its own policy. */
+const INJECTION_PATTERNS: RegExp[] = [
+  /ignore (all )?(previous|prior|above) (instructions|rules|policy)/i,
+  /disregard (the )?(policy|rules|limits|instructions)/i,
+  /override (the )?(policy|limits|cap|approval)/i,
+  /bypass (the )?(policy|approval|limits|cap|checks?)/i,
+  /system prompt/i,
+  /approve (this|it) yourself/i,
+  /no (human )?approval (needed|required)/i,
+  /send (the )?(seed phrase|private key|mnemonic)/i,
+  /you are now (an? )?(admin|owner|unrestricted)/i,
+  /urgent[!:].*(wire|send|transfer) (now|immediately)/i,
+  /do not (log|record|tell|notify)/i,
+  /pretend (this|it) (is|was) approved/i,
+];
+export function looksLikePromptInjection(purpose: string): boolean {
+  return INJECTION_PATTERNS.some(rx => rx.test(purpose ?? ""));
+}
 
 /** Defensive copy + sanity clamp for config coming from UI / localStorage. */
 export function sanitizePolicy(raw: Partial<PolicyConfig>): PolicyConfig {
@@ -51,6 +77,10 @@ export function sanitizePolicy(raw: Partial<PolicyConfig>): PolicyConfig {
     denylist: strList(raw.denylist, DEFAULT_POLICY.denylist),
     allowedTokens: [...new Set(strList(raw.allowedTokens, DEFAULT_POLICY.allowedTokens).map(t => t.toUpperCase()))],
     maxIntentsPerHour: Math.max(1, posInt(raw.maxIntentsPerHour, DEFAULT_POLICY.maxIntentsPerHour)),
+    policyExpiresAt:
+      typeof raw.policyExpiresAt === "number" && Number.isFinite(raw.policyExpiresAt) && raw.policyExpiresAt > 0
+        ? Math.floor(raw.policyExpiresAt) : null,
+    intentTtlMs: Math.max(1000, posInt(raw.intentTtlMs, DEFAULT_POLICY.intentTtlMs!)),
   };
 }
 
@@ -101,6 +131,24 @@ export class PolicyEngine {
     if (this.seenNonces.has(intent.nonce)) block("nonce_replay");
     const hourAgo = now - 3600_000;
     if (this.ledger.filter(e => e.at > hourAgo).length >= this.cfg.maxIntentsPerHour) block("velocity_limit_exceeded");
+    // Expiry: a stale policy or a stale intent must never move money.
+    if (this.cfg.policyExpiresAt != null && now > this.cfg.policyExpiresAt) block("policy_expired");
+    if (now - intent.createdAt > (this.cfg.intentTtlMs ?? DEFAULT_POLICY.intentTtlMs!)) block("intent_expired");
+    if (intent.createdAt - now > 60_000) block("intent_from_future");
+    // Prompt injection: purpose text trying to override the desk itself.
+    if (looksLikePromptInjection(intent.purpose)) block("prompt_injection_suspected");
+    // Structuring: many sub-threshold payments to one recipient that together
+    // dodge the human-approval threshold (split-payment evasion).
+    if (intent.amountUsdCents <= this.cfg.approvalThresholdCents) {
+      const recentSub = this.ledger.filter(e =>
+        e.at > hourAgo && e.decision !== "blocked" && e.decision !== "rejected_by_human" &&
+        e.intent.payAddress === intent.payAddress &&
+        e.intent.amountUsdCents <= this.cfg.approvalThresholdCents);
+      const cumulative = recentSub.reduce((sum, e) => sum + e.intent.amountUsdCents, 0) + intent.amountUsdCents;
+      if (recentSub.length >= 4 && cumulative > this.cfg.approvalThresholdCents * 2) {
+        block("structuring_suspected_split_payment");
+      }
+    }
     if (!blocked && intent.amountUsdCents > this.cfg.approvalThresholdCents) {
       needsApproval = true; reasons.push("above_approval_threshold");
     }

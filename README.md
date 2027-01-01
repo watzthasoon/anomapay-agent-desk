@@ -26,9 +26,15 @@ payment without public exposure.
 3. **Policy engine** (`src/policy.ts`, pure + tested) — per-transaction cap,
    daily cap, recipient allow/denylist, token allowlist, velocity limit,
    replay/double-spend guards (intent id *and* nonce, burned exactly once),
-   human-approval threshold. Every decision carries machine-readable reasons
-   (`per_tx_cap_exceeded`, `nonce_replay`, …). Policy is editable live in the
-   UI and persisted to `localStorage` for the demo — config only, never keys.
+   human-approval threshold, **policy expiry** (a stale policy blocks every
+   intent: `policy_expired`), **intent TTL** (stale intents block:
+   `intent_expired`), **split-payment structuring detection** (many
+   sub-threshold payments to one recipient that dodge human approval block:
+   `structuring_suspected_split_payment`) and **prompt-injection screening**
+   (purpose text trying to override the desk blocks:
+   `prompt_injection_suspected`). Every decision carries machine-readable
+   reasons. Policy is editable live in the UI (including expiry/TTL) and
+   persisted to `localStorage` for the demo — config only, never keys.
 4. **Approval queue** (`src/desk.ts`) — intents above the threshold wait for a
    human approve/reject. Queued amounts reserve daily-cap headroom; rejection
    frees the reservation but the nonce stays burned, so a rejected payment can
@@ -38,10 +44,18 @@ payment without public exposure.
    fields + salt to an auditor, who re-derives the hash in the audit view.
    Tampering with any field, or using the wrong salt, fails verification —
    try the built-in tamper button.
-6. **Red-team lab** — replay, nonce-replay, over-cap, denylisted-recipient,
-   invalid-address and velocity-burst attacks run live against an isolated
-   copy of the same policy engine, so attacks never pollute the desk ledger.
-7. **Audit log** — every policy verdict, queue decision and policy edit is
+6. **Public vs owner view** (`src/views.ts`) — toggle between what the
+   public spend graph sees (commitments only; amount/recipient/purpose
+   hidden, leak-tested) and the owner's full record. Auditor disclosure
+   still works per-receipt from the owner side.
+7. **Red-team lab + adversarial harness** (`src/harness.ts`) — replay,
+   nonce-replay, over-cap, denylisted, invalid-address, velocity-burst,
+   split-payment structuring, prompt-injection and policy-expiry-replay
+   attacks run live against isolated engines. The harness runs **87 named
+   scenarios** (boundaries, caps, expiry, structuring, injection, replay,
+   velocity, allow/deny) and asserts every verdict — the UI counter shows
+   `87/87 scenarios passed`, 0 policy violations.
+8. **Audit log** — every policy verdict, queue decision and policy edit is
    recorded with actor, action and detail.
 
 ## Architecture
@@ -53,6 +67,8 @@ src/desk.ts         orchestrator: approval queue + audit log (pure, tested)
 src/policy.ts       policy engine + config sanitisation (pure, tested)
 src/receipt.ts      selective-disclosure commitments (SHA-256)
 src/anoma.ts        AnomaPay SDK wrapper (keyring / Pay Address, WASM)
+src/harness.ts      adversarial harness: 87 asserted scenarios (pure, tested)
+src/views.ts        public-vs-owner spend-graph views (pure, leak-tested)
 src/*.test.ts       vitest: policy, desk/approval flow, disclosure, real SDK
 ```
 
@@ -65,7 +81,7 @@ settlement once backend credentials land (see Honest status).
 
 ```bash
 npm install   # Node >= 22
-npm test      # 22 tests: policy edges, approval flow, disclosure, real SDK WASM
+npm test      # 28 tests incl. 87-scenario adversarial harness, expiry, structuring, injection, views, real SDK WASM
 npm run dev   # local app (Vite)
 npm run build # tsc --noEmit + static bundle incl. WASM asset
 npm run preview
@@ -83,17 +99,21 @@ $1) and watch verdicts change live.
 - **Technical implementation & SDK integration (40%)** — real AnomaPay SDK
   keyring/Pay Address encode-validate-decode in-browser (WASM), tested
   against the actual package, not mocks; typed, modular, dependency-light
-  control layer; 22 passing tests; production build green. Settlement
+  control layer; 28 passing tests incl. an 87-scenario adversarial harness
+  with every verdict asserted; production build green. Settlement
   integration point is isolated in `src/anoma.ts` ready for Heliax backend
   credentials.
 - **Privacy & security (25%)** — shielded Pay Addresses; amounts/recipients
   hidden behind salted commitments with selective disclosure; spend caps,
   allow/denylists, velocity limits, replay/double-spend guards, human
-  approval for large payments; keys in-memory only; red-team lab proves the
+  approval for large payments; policy/intent expiry, split-payment
+  structuring and prompt-injection guards; public-vs-owner redacted spend
+  graph; keys in-memory only; red-team lab + 87-scenario harness prove the
   guards live; honest `pending_backend_credentials` labelling, no fake hashes.
 - **Product & UX (20%)** — one-screen desk: identity, propose, approval
-  queue with decision history, live policy editor, receipts + auditor
-  verifier with tamper demo, red-team lab, audit log, at-a-glance stats.
+  queue with decision history, live policy editor (incl. expiry/TTL),
+  receipts + auditor verifier with tamper demo, public-vs-owner view toggle,
+  red-team lab with harness counter, audit log, at-a-glance stats.
 - **Impact & adoption (15%)** — agent payments are arriving (x402/MPP) with
   no spend controls and no privacy; this is the missing control desk, and it
   doubles as the compliance/reporting tool the track brief asks for:
