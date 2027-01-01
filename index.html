@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en"><head><meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Agent Spend Desk — private agent payments on AnomaPay</title>
+<style>
+:root{--bg:#0b0e14;--card:#151a24;--line:#2a3242;--text:#e6e9f0;--muted:#94a3b8;--accent:#f0b90b;--ok:#4ade80;--warn:#facc15;--bad:#f87171;--code:#7dd3fc}
+*{box-sizing:border-box}
+body{font-family:system-ui,-apple-system,sans-serif;max-width:1080px;margin:0 auto;padding:2rem 1rem 3rem;background:var(--bg);color:var(--text);line-height:1.5}
+h1{margin:.2rem 0;font-size:2rem} h2{margin:.1rem 0 .6rem;font-size:1.1rem} h3{margin:.8rem 0 .4rem;font-size:.95rem;color:var(--muted);text-transform:uppercase;letter-spacing:.05em}
+.tagline{color:var(--muted);margin:.2rem 0 1rem}
+.banner{border:1px solid var(--warn);background:rgba(250,204,21,.08);border-radius:12px;padding:.8rem 1rem;margin:1rem 0;font-size:.92rem}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+@media(max-width:820px){.grid{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:1rem 1.1rem;margin:1rem 0}
+.grid .card{margin:0}
+button{background:var(--accent);color:#111;border:0;padding:.55rem 1rem;border-radius:8px;font-weight:600;cursor:pointer;margin:.2rem .3rem .2rem 0}
+button.ghost{background:transparent;color:var(--text);border:1px solid var(--line)}
+button.approve{background:var(--ok)} button.reject{background:var(--bad);color:#1a0505}
+button:disabled{opacity:.45;cursor:not-allowed}
+input,select,textarea{width:100%;padding:.5rem;margin:.25rem 0 .6rem;border-radius:6px;border:1px solid var(--line);background:var(--bg);color:var(--text);font:inherit}
+label{font-size:.88rem;color:var(--muted)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:.8rem}
+code{word-break:break-all;color:var(--code);font-size:.85em}
+.ok{color:var(--ok)} .warn{color:var(--warn)} .bad{color:var(--bad)} .muted{color:var(--muted)}
+small{color:var(--muted)}
+.pill{display:inline-block;padding:.1rem .55rem;border-radius:999px;border:1px solid var(--line);font-size:.8rem;margin-right:.3rem}
+.pill.ok{border-color:var(--ok)} .pill.warn{border-color:var(--warn)} .pill.bad{border-color:var(--bad)}
+.item{border-top:1px solid var(--line);padding:.7rem 0}
+.item:first-of-type{border-top:0}
+pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:.7rem;font-size:.85rem;overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:.88rem}
+td,th{border-top:1px solid var(--line);padding:.4rem .3rem;text-align:left;vertical-align:top}
+.stat{display:inline-block;margin-right:1.2rem} .stat b{font-size:1.25rem;display:block}
+</style></head><body>
+<h1>🕶️ Agent Spend Desk</h1>
+<p class="tagline">AI agents propose payments. Policy decides. AnomaPay shields. Humans approve the big ones.</p>
+<div class="banner"><b>Honest settlement status: <code>pending_backend_credentials</code>.</b>
+Identity, policy, approvals and receipts below are real and run locally in your browser.
+Shielded settlement needs Heliax backend credentials, which are pending — so no transfer is
+claimed and no transaction hash is ever fabricated.</div>
+
+<div class="card"><h2>Desk at a glance</h2>
+<span class="stat"><b id="stat-spent">$0.00</b><small>approved + queued today</small></span>
+<span class="stat"><b id="stat-pending">0</b><small>waiting for human approval</small></span>
+<span class="stat"><b id="stat-receipts">0</b><small>receipts minted</small></span>
+<span class="stat"><b id="stat-blocked">0</b><small>blocked by policy</small></span>
+</div>
+
+<div class="grid">
+<section class="card"><h2>1 · Agent identity</h2>
+<p><small>Real <code>@anomaorg/anoma-app-sdk</code> keyring + Pay Address, generated in-browser via Rust ARM WASM. Private keys stay in memory — never persisted, never logged.</small></p>
+<button id="identity">Generate agent keyring</button>
+<button id="identity-recipient" class="ghost">Generate recipient address</button>
+<p>Agent Pay Address:<br/><code id="pay">—</code></p>
+<p id="identity-status" class="muted"></p>
+</section>
+
+<section class="card"><h2>2 · Agent proposes a payment intent</h2>
+<label>Recipient Pay Address<input id="rcpt" placeholder="Paste a Pay Address (or generate one)"/></label>
+<div class="row">
+<label>Amount (USD)<input id="amt" type="number" value="5" min="0" step="0.01"/></label>
+<label>Token<select id="token"><option>USDT</option><option>USDC</option><option>BNB</option></select></label>
+</div>
+<label>Purpose<input id="purpose" value="Pay for API credits"/></label>
+<button id="propose">Submit intent to policy engine</button>
+<button id="propose-big" class="ghost">Try a $25 intent (needs approval)</button>
+<p id="verdict"></p>
+<p><small id="policy-summary"></small></p>
+</section>
+</div>
+
+<section class="card"><h2>3 · Approval queue</h2>
+<p><small>Intents above the approval threshold wait here. Approving mints a selective-disclosure receipt; rejecting frees the daily-cap reservation. Every decision lands in the audit log.</small></p>
+<div id="queue"><p class="muted">Queue is empty. Submit an intent above the approval threshold.</p></div>
+<h3>Decision history</h3>
+<div id="queue-history"><p class="muted">No human decisions yet.</p></div>
+</section>
+
+<div class="grid">
+<section class="card"><h2>4 · Policy management</h2>
+<p><small>Demo persistence: policy is saved to <code>localStorage</code> on this device only. No keys, addresses or receipts are persisted.</small></p>
+<div class="row">
+<label>Per-tx cap (USD)<input id="pol-pertx" type="number" min="0" step="0.01"/></label>
+<label>Daily cap (USD)<input id="pol-daily" type="number" min="0" step="0.01"/></label>
+</div>
+<div class="row">
+<label>Approval above (USD)<input id="pol-threshold" type="number" min="0" step="0.01"/></label>
+<label>Max intents / hour<input id="pol-velocity" type="number" min="1" step="1"/></label>
+</div>
+<label>Allowed tokens (comma-separated)<input id="pol-tokens" placeholder="USDT, USDC"/></label>
+<label>Allowlist Pay Addresses (one per line; empty = any valid)<textarea id="pol-allow" rows="2"></textarea></label>
+<label>Denylist Pay Addresses (one per line)<textarea id="pol-deny" rows="2"></textarea></label>
+<button id="pol-save">Save policy</button>
+<button id="pol-reset" class="ghost">Reset to defaults</button>
+<p id="pol-status" class="muted"></p>
+</section>
+
+<section class="card"><h2>5 · Receipts &amp; audit disclosure</h2>
+<p><small>Public commitment hides amount + recipient. The owner reveals fields + salt to an auditor, who re-derives the hash. Change any field and verification fails — try the tamper button.</small></p>
+<div id="receipts"><p class="muted">No receipts yet. Approve an intent to mint one.</p></div>
+<h3>Verify a disclosure</h3>
+<label>Commitment<input id="aud-commitment" placeholder="64-char hex commitment"/></label>
+<div class="row">
+<label>Intent ID<input id="aud-intent"/></label>
+<label>Amount (USD)<input id="aud-amt" type="number" min="0" step="0.01"/></label>
+</div>
+<div class="row">
+<label>Token<input id="aud-token"/></label>
+<label>Salt (revealed by owner)<input id="aud-salt"/></label>
+</div>
+<label>Recipient Pay Address<input id="aud-rcpt"/></label>
+<button id="aud-verify">Verify disclosure</button>
+<button id="aud-tamper" class="ghost">Tamper amount +$0.01, then verify</button>
+<p id="aud-result"></p>
+</section>
+</div>
+
+<section class="card"><h2>6 · Red-team lab</h2>
+<p><small>Live attacks against the same policy engine the desk uses: replay / double-spend, over-cap, denylisted recipient, invalid address, velocity burst.</small></p>
+<button id="redteam">Run attacks</button>
+<pre id="redout">Not run yet.</pre>
+</section>
+
+<section class="card"><h2>7 · Audit log</h2>
+<div id="audit"><p class="muted">Nothing yet.</p></div>
+</section>
+
+<p><small>Built with LLM assistance, as welcomed by the AnomaPay track of the BNB Chain Privacy Hackathon.
+Settlement: <b>pending Heliax backend credentials</b> — identity, policy, approvals and receipts are real and local; no shielded transfer is claimed until backend access is granted.</small></p>
+<script type="module" src="/src/main.ts"></script></body></html>
