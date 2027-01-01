@@ -31,7 +31,7 @@ pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);borde
 table{width:100%;border-collapse:collapse;font-size:.88rem}
 td,th{border-top:1px solid var(--line);padding:.4rem .3rem;text-align:left;vertical-align:top}
 .stat{display:inline-block;margin-right:1.2rem} .stat b{font-size:1.25rem;display:block}
-</style>  <script type="module" crossorigin src="./assets/index-tEiDduJM.js"></script>
+</style>  <script type="module" crossorigin src="./assets/index-CXOy37dK.js"></script>
 </head><body>
 <h1>🕶️ Agent Spend Desk</h1>
 <p class="tagline">AI agents propose payments. Policy decides. AnomaPay shields. Humans approve the big ones.</p>
@@ -88,6 +88,10 @@ claimed and no transaction hash is ever fabricated.</div>
 <label>Approval above (USD)<input id="pol-threshold" type="number" min="0" step="0.01"/></label>
 <label>Max intents / hour<input id="pol-velocity" type="number" min="1" step="1"/></label>
 </div>
+<div class="row">
+<label>Policy expires in (minutes, 0 = never)<input id="pol-expiry" type="number" min="0" step="1" value="0"/></label>
+<label>Intent TTL (minutes)<input id="pol-ttl" type="number" min="1" step="1" value="15"/></label>
+</div>
 <label>Allowed tokens (comma-separated)<input id="pol-tokens" placeholder="USDT, USDC"/></label>
 <label>Allowlist Pay Addresses (one per line; empty = any valid)<textarea id="pol-allow" rows="2"></textarea></label>
 <label>Denylist Pay Addresses (one per line)<textarea id="pol-deny" rows="2"></textarea></label>
@@ -116,13 +120,22 @@ claimed and no transaction hash is ever fabricated.</div>
 </section>
 </div>
 
-<section class="card"><h2>6 · Red-team lab</h2>
-<p><small>Live attacks against the same policy engine the desk uses: replay / double-spend, over-cap, denylisted recipient, invalid address, velocity burst.</small></p>
+<section class="card"><h2>6 · Public vs owner view</h2>
+<p><small>What the public spend graph shows vs what the owner sees. Public rows are commitments only — amount, recipient and purpose stay hidden until the owner selectively discloses a receipt to an auditor above.</small></p>
+<button id="view-public">Public view (explorer)</button>
+<button id="view-owner" class="ghost">Owner view</button>
+<div id="spend-view"><p class="muted">Mint a receipt first, then toggle views.</p></div>
+</section>
+
+<section class="card"><h2>7 · Red-team lab + adversarial harness</h2>
+<p><small>Live attacks against the same policy engine the desk uses: replay / double-spend, over-cap, denylisted recipient, invalid address, velocity burst, split-payment structuring, prompt injection, policy-expiry replay. The harness runs 60+ named scenarios against isolated engines and asserts every verdict.</small></p>
 <button id="redteam">Run attacks</button>
+<button id="harness" class="ghost">Run adversarial harness</button>
+<p id="harness-count" class="muted">Harness not run yet.</p>
 <pre id="redout">Not run yet.</pre>
 </section>
 
-<section class="card"><h2>7 · Audit log</h2>
+<section class="card"><h2>8 · Audit log</h2>
 <div id="audit"><p class="muted">Nothing yet.</p></div>
 </section>
 
