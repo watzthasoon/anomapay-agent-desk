@@ -31,16 +31,44 @@ pre{white-space:pre-wrap;background:var(--bg);border:1px solid var(--line);borde
 table{width:100%;border-collapse:collapse;font-size:.88rem}
 td,th{border-top:1px solid var(--line);padding:.4rem .3rem;text-align:left;vertical-align:top}
 .stat{display:inline-block;margin-right:1.2rem} .stat b{font-size:1.25rem;display:block}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.skip{position:absolute;left:-9999px}.skip:focus{left:1rem;top:1rem;background:var(--accent);color:#111;padding:.5rem 1rem;border-radius:8px;z-index:10}
+.bar{height:8px;background:var(--bg);border:1px solid var(--line);border-radius:99px;overflow:hidden;margin:.3rem 0}
+.bar>i{display:block;height:100%;background:var(--accent)}
+.agent-card{border:1px solid var(--line);border-radius:10px;padding:.7rem .8rem;margin:.5rem 0}
+.agent-card.active{border-color:var(--accent)}
+#demo-overlay{position:sticky;top:.6rem;z-index:5;border:1px solid var(--accent);background:#1a1608;border-radius:12px;padding:.8rem 1rem;margin:1rem 0}
+#demo-overlay ol{margin:.4rem 0 .2rem 1.2rem;padding:0} #demo-overlay li.done{color:var(--ok)} #demo-overlay li.now{color:var(--accent);font-weight:700}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
 </style></head><body>
+<a class="skip" href="#main">Skip to desk</a>
+<main id="main">
 <h1>🕶️ Agent Spend Desk</h1>
 <p class="tagline">AI agents propose payments. Policy decides. AnomaPay shields. Humans approve the big ones.</p>
+<p><button id="demo-toggle" class="ghost" aria-expanded="false">Demo script &amp; keyboard shortcuts (?)</button></p>
+<div id="demo-overlay" hidden role="region" aria-label="Demo script steps">
+<b>60-second demo script</b> <span class="muted" id="demo-step-label"></span>
+<ol id="demo-steps">
+<li>Generate agent keyring (real AnomaPay SDK WASM)</li>
+<li>Generate recipient Pay Address</li>
+<li>Submit $5 intent as Research agent — approved, receipt minted</li>
+<li>Submit $25 intent — queued for human approval</li>
+<li>Approve in queue — receipt minted, fleet budget updates</li>
+<li>Load receipt into auditor verifier — verify, then tamper</li>
+<li>Switch agent ([ / ]) — each agent has its own policy + budget</li>
+<li>Export audit bundle and verify the hash chain</li>
+<li>Run red-team lab + 100+ scenario harness</li>
+</ol>
+<p><small>Keyboard: <code>?</code> this panel · <code>[</code> / <code>]</code> switch agent · <code>Enter</code> in amount/purpose submits intent · Tab reaches every control.</small></p>
+</div>
 <div class="banner"><b>Honest settlement status: <code>pending_backend_credentials</code>.</b>
 Identity, policy, approvals and receipts below are real and run locally in your browser.
 Shielded settlement needs Heliax backend credentials, which are pending — so no transfer is
 claimed and no transaction hash is ever fabricated.</div>
 
 <div class="card"><h2>Desk at a glance</h2>
-<span class="stat"><b id="stat-spent">$0.00</b><small>approved + queued today</small></span>
+<span class="stat"><b id="stat-spent">$0.00</b><small>fleet approved + queued today</small></span>
+<span class="stat"><b id="stat-shared">$300.00</b><small>shared fleet cap remaining</small></span>
 <span class="stat"><b id="stat-pending">0</b><small>waiting for human approval</small></span>
 <span class="stat"><b id="stat-receipts">0</b><small>receipts minted</small></span>
 <span class="stat"><b id="stat-blocked">0</b><small>blocked by policy</small></span>
@@ -56,6 +84,8 @@ claimed and no transaction hash is ever fabricated.</div>
 </section>
 
 <section class="card"><h2>2 · Agent proposes a payment intent</h2>
+<label>Acting agent (own policy + budget each)
+<select id="agent-switch" aria-label="Acting agent"></select></label>
 <label>Recipient Pay Address<input id="rcpt" placeholder="Paste a Pay Address (or generate one)"/></label>
 <div class="row">
 <label>Amount (USD)<input id="amt" type="number" value="5" min="0" step="0.01"/></label>
@@ -64,12 +94,18 @@ claimed and no transaction hash is ever fabricated.</div>
 <label>Purpose<input id="purpose" value="Pay for API credits"/></label>
 <button id="propose">Submit intent to policy engine</button>
 <button id="propose-big" class="ghost">Try a $25 intent (needs approval)</button>
-<p id="verdict"></p>
+<p id="verdict" aria-live="polite"></p>
 <p><small id="policy-summary"></small></p>
 </section>
 </div>
 
-<section class="card"><h2>3 · Approval queue</h2>
+<section class="card"><h2>3 · Agent fleet, budgets &amp; forecast</h2>
+<p><small>Each agent has an isolated policy and daily budget — a compromised agent can burn only its own budget. One shared fleet cap bounds the whole organisation. Forecast uses the faster of today's average and last-hour burn rate.</small></p>
+<div id="fleet" aria-live="polite"></div>
+<p id="fleet-forecast" aria-live="polite"></p>
+</section>
+
+<section class="card"><h2>4 · Approval queue</h2>
 <p><small>Intents above the approval threshold wait here. Approving mints a selective-disclosure receipt; rejecting frees the daily-cap reservation. Every decision lands in the audit log.</small></p>
 <div id="queue"><p class="muted">Queue is empty. Submit an intent above the approval threshold.</p></div>
 <h3>Decision history</h3>
@@ -77,7 +113,7 @@ claimed and no transaction hash is ever fabricated.</div>
 </section>
 
 <div class="grid">
-<section class="card"><h2>4 · Policy management</h2>
+<section class="card"><h2>5 · Policy management</h2>
 <p><small>Demo persistence: policy is saved to <code>localStorage</code> on this device only. No keys, addresses or receipts are persisted.</small></p>
 <div class="row">
 <label>Per-tx cap (USD)<input id="pol-pertx" type="number" min="0" step="0.01"/></label>
@@ -91,6 +127,7 @@ claimed and no transaction hash is ever fabricated.</div>
 <label>Policy expires in (minutes, 0 = never)<input id="pol-expiry" type="number" min="0" step="1" value="0"/></label>
 <label>Intent TTL (minutes)<input id="pol-ttl" type="number" min="1" step="1" value="15"/></label>
 </div>
+<label>Shared fleet daily cap (USD, all agents)<input id="pol-shared" type="number" min="0" step="0.01"/></label>
 <label>Allowed tokens (comma-separated)<input id="pol-tokens" placeholder="USDT, USDC"/></label>
 <label>Allowlist Pay Addresses (one per line; empty = any valid)<textarea id="pol-allow" rows="2"></textarea></label>
 <label>Denylist Pay Addresses (one per line)<textarea id="pol-deny" rows="2"></textarea></label>
@@ -99,7 +136,7 @@ claimed and no transaction hash is ever fabricated.</div>
 <p id="pol-status" class="muted"></p>
 </section>
 
-<section class="card"><h2>5 · Receipts &amp; audit disclosure</h2>
+<section class="card"><h2>6 · Receipts &amp; audit disclosure</h2>
 <p><small>Public commitment hides amount + recipient. The owner reveals fields + salt to an auditor, who re-derives the hash. Change any field and verification fails — try the tamper button.</small></p>
 <div id="receipts"><p class="muted">No receipts yet. Approve an intent to mint one.</p></div>
 <h3>Verify a disclosure</h3>
@@ -115,29 +152,37 @@ claimed and no transaction hash is ever fabricated.</div>
 <label>Recipient Pay Address<input id="aud-rcpt"/></label>
 <button id="aud-verify">Verify disclosure</button>
 <button id="aud-tamper" class="ghost">Tamper amount +$0.01, then verify</button>
-<p id="aud-result"></p>
+<p id="aud-result" aria-live="polite"></p>
 </section>
 </div>
 
-<section class="card"><h2>6 · Public vs owner view</h2>
+<section class="card"><h2>7 · Public vs owner view</h2>
 <p><small>What the public spend graph shows vs what the owner sees. Public rows are commitments only — amount, recipient and purpose stay hidden until the owner selectively discloses a receipt to an auditor above.</small></p>
 <button id="view-public">Public view (explorer)</button>
 <button id="view-owner" class="ghost">Owner view</button>
 <div id="spend-view"><p class="muted">Mint a receipt first, then toggle views.</p></div>
 </section>
 
-<section class="card"><h2>7 · Red-team lab + adversarial harness</h2>
-<p><small>Live attacks against the same policy engine the desk uses: replay / double-spend, over-cap, denylisted recipient, invalid address, velocity burst, split-payment structuring, prompt injection, policy-expiry replay. The harness runs 60+ named scenarios against isolated engines and asserts every verdict.</small></p>
+<section class="card"><h2>8 · Red-team lab + adversarial harness</h2>
+<p><small>Live attacks against the same policy engine the desk uses: replay / double-spend, over-cap, denylisted recipient, invalid address, velocity burst, split-payment structuring, prompt injection, policy-expiry replay. The harness runs 100+ named scenarios (incl. multi-agent fleet isolation) against isolated engines and asserts every verdict.</small></p>
 <button id="redteam">Run attacks</button>
 <button id="harness" class="ghost">Run adversarial harness</button>
-<p id="harness-count" class="muted">Harness not run yet.</p>
+<p id="harness-count" class="muted" aria-live="polite">Harness not run yet.</p>
 <pre id="redout">Not run yet.</pre>
 </section>
 
-<section class="card"><h2>8 · Audit log</h2>
-<div id="audit"><p class="muted">Nothing yet.</p></div>
+<section class="card"><h2>9 · Audit log &amp; bundle export</h2>
+<p><small>Export a hash-chained audit bundle an auditor can verify offline. Owner bundle includes disclosure fields + salts; public bundle is commitments only. Printable summary opens a print-ready page (Print → Save as PDF).</small></p>
+<button id="export-owner">Download owner bundle (JSON)</button>
+<button id="export-public" class="ghost">Download public bundle</button>
+<button id="export-print" class="ghost">Printable summary</button>
+<button id="verify-current" class="ghost">Verify current bundle</button>
+<label>Verify an exported bundle file<input id="verify-file" type="file" accept="application/json,.json"/></label>
+<p id="bundle-result" aria-live="polite"></p>
+<div id="audit"><p class="muted">Nothing yet — submit an intent or edit policy and every verdict lands here.</p></div>
 </section>
 
 <p><small>Built with LLM assistance, as welcomed by the AnomaPay track of the BNB Chain Privacy Hackathon.
 Settlement: <b>pending Heliax backend credentials</b> — identity, policy, approvals and receipts are real and local; no shielded transfer is claimed until backend access is granted.</small></p>
+</main>
 <script type="module" src="/src/main.ts"></script></body></html>

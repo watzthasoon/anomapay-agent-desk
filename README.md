@@ -51,12 +51,33 @@ payment without public exposure.
 7. **Red-team lab + adversarial harness** (`src/harness.ts`) — replay,
    nonce-replay, over-cap, denylisted, invalid-address, velocity-burst,
    split-payment structuring, prompt-injection and policy-expiry-replay
-   attacks run live against isolated engines. The harness runs **87 named
+   attacks run live against isolated engines. The harness runs **114 named
    scenarios** (boundaries, caps, expiry, structuring, injection, replay,
    velocity, allow/deny) and asserts every verdict — the UI counter shows
-   `87/87 scenarios passed`, 0 policy violations.
+   `114/114 scenarios passed`, 0 policy violations.
 8. **Audit log** — every policy verdict, queue decision and policy edit is
    recorded with actor, action and detail.
+9. **Multi-agent fleet** (`src/fleet.ts`) — Research, Ops and Scout agents
+   each run an isolated policy + daily budget (own caps, velocity,
+   allow/deny, structuring scope, nonce scope, approval threshold) under one
+   shared fleet daily cap. A compromised agent can burn only its own budget;
+   the shared cap bounds the whole organisation. Unknown agents block
+   (`unknown_agent`); fleet-cap blocks burn no nonce, so intents can retry
+   when headroom returns. Agent switcher in the UI (`[` / `]` keys too).
+10. **Budget forecasting** (`src/forecast.ts`) — per-agent and fleet burn
+    rate (faster of today's average vs last hour, conservative), projected
+    exhaustion time, projected end-of-day spend, and idle/ok/warning/
+    critical/exhausted alerts with budget bars.
+11. **Audit bundle export** (`src/bundle.ts`) — hash-chained JSON bundle of
+    receipts + audit log, verifiable offline: editing, removing or
+    reordering any entry breaks the chain at that index. Owner bundle
+    carries disclosure fields + salts (every commitment re-derives);
+    public bundle is commitments only. Printable HTML summary
+    (Print → Save as PDF) and in-page verification of exported files.
+12. **Accessibility / UX** — skip link, visible focus, aria-live verdicts,
+    labelled controls, progressbar budget bars, reduced-motion support,
+    keyboard shortcuts (`?` demo script overlay with step tracker,
+    `[`/`]` switch agent, Enter submits), guided empty states.
 
 ## Architecture
 
@@ -67,7 +88,10 @@ src/desk.ts         orchestrator: approval queue + audit log (pure, tested)
 src/policy.ts       policy engine + config sanitisation (pure, tested)
 src/receipt.ts      selective-disclosure commitments (SHA-256)
 src/anoma.ts        AnomaPay SDK wrapper (keyring / Pay Address, WASM)
-src/harness.ts      adversarial harness: 87 asserted scenarios (pure, tested)
+src/fleet.ts        multi-agent fleet: isolated policies + shared cap (pure, tested)
+src/forecast.ts     burn rate / projected exhaustion / alerts (pure, tested)
+src/bundle.ts       hash-chained audit bundle export + offline verify (tested)
+src/harness.ts      adversarial harness: 114 asserted scenarios (pure, tested)
 src/views.ts        public-vs-owner spend-graph views (pure, leak-tested)
 src/*.test.ts       vitest: policy, desk/approval flow, disclosure, real SDK
 ```
@@ -81,25 +105,29 @@ settlement once backend credentials land (see Honest status).
 
 ```bash
 npm install   # Node >= 22
-npm test      # 28 tests incl. 87-scenario adversarial harness, expiry, structuring, injection, views, real SDK WASM
+npm test      # 44 tests incl. 114-scenario harness, fleet isolation, forecasting, bundle tamper-evidence, expiry, structuring, injection, views, real SDK WASM
 npm run dev   # local app (Vite)
 npm run build # tsc --noEmit + static bundle incl. WASM asset
 npm run preview
 ```
 
-**60-second demo script:** Generate agent keyring → Generate recipient
-address → Submit $5 intent (approved, receipt minted) → Try a $25 intent
-(queued) → Approve it in the queue (receipt minted) → Load receipt into the
-auditor verifier → Verify ✓ → Tamper +$0.01 → Verify ✗ → Run red-team lab →
-check the audit log. Then edit policy (e.g. lower the approval threshold to
-$1) and watch verdicts change live.
+**60-second demo script** (`?demo=1`, step tracker overlay): Generate agent
+keyring → Generate recipient address → Submit $5 intent as Research agent
+(approved, receipt minted) → Try a $25 intent (queued) → Approve it in the
+queue (receipt minted, fleet budget + forecast update) → Load receipt into
+the auditor verifier → Verify ✓ → Tamper +$0.01 → Verify ✗ → Switch agent
+(own policy + budget) → Export/verify audit bundle → Run red-team lab +
+114-scenario harness → check the audit log. Then edit any agent's policy
+(e.g. lower its approval threshold to $1) and watch verdicts change live.
 
 ## Judging-criteria mapping (AnomaPay track)
 
 - **Technical implementation & SDK integration (40%)** — real AnomaPay SDK
   keyring/Pay Address encode-validate-decode in-browser (WASM), tested
   against the actual package, not mocks; typed, modular, dependency-light
-  control layer; 28 passing tests incl. an 87-scenario adversarial harness
+  control layer; multi-agent fleet with isolated policies under a shared
+  cap; budget forecasting; hash-chained audit bundle export; 44 passing
+  tests incl. a 114-scenario adversarial harness
   with every verdict asserted; production build green. Settlement
   integration point is isolated in `src/anoma.ts` ready for Heliax backend
   credentials.
@@ -108,12 +136,16 @@ $1) and watch verdicts change live.
   allow/denylists, velocity limits, replay/double-spend guards, human
   approval for large payments; policy/intent expiry, split-payment
   structuring and prompt-injection guards; public-vs-owner redacted spend
-  graph; keys in-memory only; red-team lab + 87-scenario harness prove the
+  graph; per-agent budget isolation + shared fleet cap; tamper-evident
+  hash-chained audit bundles (public mode leaks nothing); keys in-memory
+  only; red-team lab + 114-scenario harness prove the
   guards live; honest `pending_backend_credentials` labelling, no fake hashes.
-- **Product & UX (20%)** — one-screen desk: identity, propose, approval
-  queue with decision history, live policy editor (incl. expiry/TTL),
+- **Product & UX (20%)** — one-screen desk: identity, agent switcher,
+  propose, fleet budgets with forecast alerts, approval queue with decision
+  history, live per-agent policy editor (incl. expiry/TTL + shared cap),
   receipts + auditor verifier with tamper demo, public-vs-owner view toggle,
-  red-team lab with harness counter, audit log, at-a-glance stats.
+  red-team lab with harness counter, audit bundle export/verify, demo-script
+  overlay, keyboard shortcuts, accessible controls, at-a-glance stats.
 - **Impact & adoption (15%)** — agent payments are arriving (x402/MPP) with
   no spend controls and no privacy; this is the missing control desk, and it
   doubles as the compliance/reporting tool the track brief asks for:
